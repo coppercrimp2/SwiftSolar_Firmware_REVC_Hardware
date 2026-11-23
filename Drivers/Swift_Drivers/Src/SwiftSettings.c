@@ -166,11 +166,11 @@ uint8_t SwiftSettings_GetWAVFileAttributes(WAVFile_Attributes *WAVFile)
   
   for(i = 0; i < WAVFile->FilenameLength; i++)
   {
-    WAVFile->Filename[i] = (*(__IO uint8_t*)(address));
+    WAVFile->UserDefinedLabel[i] = (*(__IO uint8_t*)(address));
     address++;
   }
   
-  WAVFile->Filename[i] = 0; //Null terminate the string
+  WAVFile->UserDefinedLabel[i] = 0; //Null terminate the string
   
   WAVFile->SampleRate = (*(__IO uint8_t*)((uint32_t)0x0807E002)) * 1000;
     

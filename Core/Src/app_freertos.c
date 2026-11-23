@@ -46,20 +46,16 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-#define CENTER_BTN_SIGNAL       ( 1 << 1 )
-#define LID_OPEN                ( 1 << 2 )
-#define LID_CLOSED              ( 1 << 3 )
-#define SDCARD_IN               ( 1 << 4 )
-#define SDCARD_OUT              ( 1 << 5 )
-
-#define ALARM_A_SIGNAL            ( 1 << 6 )
-#define END_OF_DAY_SIGNAL         ( 1 << 7 )
-#define WRITEBUFFER1_SIGNAL       ( 1 << 8 )
-#define WRITEBUFFER2_SIGNAL       ( 1 << 9 )
-#define HALLEFFECT_SIGNAL         ( 1 << 10 )
-#define ERROR_SIGNAL              ( 1 << 11 )
-#define NEW_VOICE_MEMO_SIGNAL     ( 1 << 12 )
-#define LOW_BATTERY_SIGNAL        ( 1 << 13 )
+#define ALARM_A_SIGNAL            ( 1 << 0 )
+#define END_OF_DAY_SIGNAL         ( 1 << 1 )
+#define STOP_RECORDING            ( 1 << 2 )
+#define WRITEBUFFER1_SIGNAL       ( 1 << 3 )
+#define WRITEBUFFER2_SIGNAL       ( 1 << 4 )
+#define LID_OPEN                  ( 1 << 5 )
+#define LID_CLOSED                ( 1 << 6 )
+#define SDCARD_IN                 ( 1 << 7 )
+#define SDCARD_OUT                ( 1 << 8 )
+#define HALLEFFECT_SIGNAL         ( 1 << 9 )
 
 #define REC_BUFF_SIZE        (16384)//(32764)
 #define REC_BUFF_SIZE_DIV2   (REC_BUFF_SIZE / 2)
@@ -80,8 +76,6 @@
 /* USER CODE BEGIN PM */
 static void SDMMC1_SD_Init(void);
 SWIFT_ERRORS SwiftErrors;
-
-
 
 void ReInit_MDF1_Interface(void);
 void DeInit_MDF1_Interface(void);
@@ -144,6 +138,8 @@ const osMessageQueueAttr_t QueueRecordMessage_attributes = {
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
+QueueHandle_t FileStructureDataQueue;
+
 WAVFile_Attributes WAVFile;
 Swift_Schedule SwiftSchedule;
 FIL FsFile;
@@ -156,8 +152,8 @@ static void MDF_DMAConfig(void);
 unsigned int BufferWritesPerFile;
 
 struct system_flags{
-  bool LidClosed = 0;
-  bool CurrentlyRecording = 0;
+  bool LidClosed;
+  bool CurrentlyRecording;
 };
 
 struct system_flags SystemFlags;
@@ -255,6 +251,8 @@ void MX_FREERTOS_Init(void) {
 
   osKernelInitialize();
 
+  FileStructureDataQueue = xQueueCreate(5 , sizeof(WAVFile));
+
   printf("\r\nMX_FREERTOS_Init function (258)\r\n");
   /* USER CODE END Init */
 
@@ -332,22 +330,43 @@ void SchedulerTask(void *argument)
 {
   /* USER CODE BEGIN Scheduler */
   /* Infinite loop */
+  uint32_t ulNotifiedValue;
   for(;;)
   {
-    uxBits = xEventGroupWaitBits(xEventGroup, (END_OF_DAY_SIGNAL | ALARM_A_SIGNAL), pdTRUE, pdFALSE, osWaitForever);
-
-    if( SystemFlags.CurrentlyRecording == pdTRUE )
+    if(xTaskNotifyWait(END_OF_DAY_SIGNAL | ALARM_A_SIGNAL, 0, &ulNotifiedValue, osWaitForever ) == pdTRUE)
     {
-      //Stop RecordingTask
-      RecordTaskMessage.StartOrStopRecording = pdFalse;
-      xQueueSend(QueueRecordMessageHandle, ( void * ) &DisplayMessage, osWaitForever);
-
-      SystemFlags.CurrentlyRecording = FALSE;
-
+      if( SystemFlags.CurrentlyRecording == pdTRUE )
+      {
+        //Stop RecordingTask
+        xTaskNotify(RecordHandle, STOP_RECORDING, eSetValueWithOverwrite);
+        SystemFlags.CurrentlyRecording = pdFALSE;
+        SetNextStartTime(&SwiftSchedule);
+      }
+      else
+      {
+        SystemFlags.CurrentlyRecording = pdTRUE;
+        if(ulNotifiedValue == END_OF_DAY_SIGNAL)
+        {
+          WAVFile.DayFolderFlag = 0;
+          if(SwiftSchedule.StartsAtMidnightFlag == 1)
+          {
+            SetNextStopTime(&SwiftSchedule);
+            AudioFiles_SetUpFilePath(&WAVFile);
+            xQueueSend(FileStructureDataQueue, &WAVFile, (TickType_t)0);
+          }
+          else
+          {
+            SetNextStartTime(&SwiftSchedule);
+          }
+        }
+        else if(ulNotifiedValue == ALARM_A_SIGNAL)
+        {
+          SetNextStopTime(&SwiftSchedule);
+          AudioFiles_SetUpFilePath(&WAVFile);
+          xQueueSend(FileStructureDataQueue, &WAVFile, (TickType_t)0);
+        }
+      }
     }
-
-
-    if(uxBits & WRITEBUFFER1_SIGNAL) //Buffer is half full
   }
   /* USER CODE END Scheduler */
 }
@@ -363,151 +382,85 @@ void RecordTask(void *argument)
 {
   /* USER CODE BEGIN Record */
   /* Infinite loop */
-  EventBits_t uxBits;
-      volatile uint32_t cndtrRegister = 0;
-      volatile uint32_t MemoryArrayIndex = 0;
-      volatile uint32_t DataSize;
+  uint32_t ulNotifiedValue;
+  volatile uint32_t cndtrRegister = 0;
+  volatile uint32_t MemoryArrayIndex = 0;
+  volatile uint32_t DataSize;
 
-      printf("\r\nInitializing RecordTask (328)\r\n");
+  printf("\r\nInitializing RecordTask (328)\r\n");
 
-      /* USER CODE BEGIN RecordLoop */
-      /* Infinite loop */
-      for(;;)
+  /* USER CODE BEGIN RecordLoop */
+  /* Infinite loop */
+  for(;;)
+  {
+    xQueueReceive(FileStructureDataQueue, &WAVFile, osWaitForever);
+
+    AudioFiles_NewAudioFile(&WAVFile, &FsFile);
+
+    while(1)
+    {
+      if(xTaskNotifyWait(WRITEBUFFER1_SIGNAL | WRITEBUFFER2_SIGNAL |  STOP_RECORDING, 0, &ulNotifiedValue, osWaitForever ) == pdTRUE)
       {
-        xQueueReceive(RecordMessageQueue, (void *)RecordPath, osWaitForever);
-
-        printf("%s\r\n", RecordPath);
-
-        if(AudioFiles_NewRecordingDirectory(&WAVFile))
+        if(ulNotifiedValue == WRITEBUFFER1_SIGNAL) //Buffer is half full
         {
-          xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-          osThreadTerminate(NULL); //Terminate this task
-        }
-        //** Create new Swift configuration text file ***
-        //AudioFiles_NewConfigTextFile(&TextFile);
-        //** Create new day directory ***
-        if(AudioFiles_NewDayDirectory(WAVFile.Filename))
-        {
-          xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-          osThreadTerminate(NULL); //Terminate this task
-        }
-        //** Create new audio file ***
-        if(AudioFiles_NewAudioFile(WAVFile.Filename, &FsFile))
-        {
-          xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-          osThreadTerminate(NULL); //Terminate this task
-        }
-
-        while(1)
-        {
-          if(xTaskNotifyWait(WRITE_BUFFER_1 | WRITE_BUFFER_2 |  STOP_RECORDING, 0, &ulNotifiedValue, osWaitForever ) == pdTRUE)
+          //__HAL_RCC_SDMMC1_CLK_ENABLE();
+          FatFsResult = f_write(&FsFile, &RecBuff[0], (UINT)((REC_BUFF_SIZE_DIV2 - 1) * 2), (void *)&byteswritten);
+          if(FatFsResult != FR_OK)
           {
-            if(ulNotifiedValue == WRITE_BUFFER_1) //Buffer is half full
-            {
-              //__HAL_RCC_SDMMC1_CLK_ENABLE();
-              FatFsResult = f_write(&FsFile, &RecBuff[0], (UINT)((REC_BUFF_SIZE_DIV2 - 1) * 2), (void *)&byteswritten);
-              if(FatFsResult != FR_OK)
-              {
-                xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-                osThreadSuspend(RecordHandle); //Terminate current task
-              }
-            }
-
-            else if(ulNotifiedValue == WRITE_BUFFER_2)//Buffer is completely full
-            {
-              FatFsResult = f_write(&FsFile, &RecBuff[REC_BUFF_SIZE_DIV2], (UINT)(REC_BUFF_SIZE_DIV2 * 2), (void *)&byteswritten);
-              if(FatFsResult != FR_OK)
-              {
-                xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-              }
-            }
-            else if(ulNotifiedValue == STOP_RECORDING)
-            {
-
-            }
-
+            //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
+            osThreadSuspend(RecordHandle); //Terminate current task
           }
+        }
+
+        else if(ulNotifiedValue == WRITEBUFFER2_SIGNAL)//Buffer is completely full
         {
-      }
-
-
-        __HAL_RCC_SDMMC1_CLK_DISABLE();
-        if(xTaskNotifyWait(WRITE_BUFFER_1 | WRITE_BUFFER_2 |  STOP_RECORDING, 0, &ulNotifiedValue, osWaitForever ) == pdTRUE)
+          FatFsResult = f_write(&FsFile, &RecBuff[REC_BUFF_SIZE_DIV2], (UINT)(REC_BUFF_SIZE_DIV2 * 2), (void *)&byteswritten);
+          //if(FatFsResult != FR_OK)
+          //{
+            //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
+          //}
+        }
+        else if(ulNotifiedValue == STOP_RECORDING)
         {
-          __HAL_RCC_SDMMC1_CLK_ENABLE();
+          cndtrRegister = (handle_GPDMA1_Channel11.Instance->CBR1 / 2);
+          DeInit_MDF1_Interface();
 
-          if(ulNotifiedValue == WRITE_BUFFER_1) //Buffer is half full
+          MemoryArrayIndex = REC_BUFF_SIZE - cndtrRegister - 1;
+
+          if(MemoryArrayIndex >= REC_BUFF_SIZE_DIV2)
           {
-            //__HAL_RCC_SDMMC1_CLK_ENABLE();
-            FatFsResult = f_write(&FsFile, &RecBuff[0], (UINT)((REC_BUFF_SIZE_DIV2 - 1) * 2), (void *)&byteswritten);
+            DataSize = ((REC_BUFF_SIZE_DIV2 - cndtrRegister)) * 2;
+            FatFsResult = f_write(&FsFile, &RecBuff[REC_BUFF_SIZE_DIV2], (UINT)(DataSize), (void *)&byteswritten);
             if(FatFsResult != FR_OK)
             {
-              xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-              osThreadSuspend(RecordHandle); //Terminate current task
-            }
-          }
-
-          if(ulNotifiedValue == WRITE_BUFFER_2)//Buffer is completely full
-          {
-            FatFsResult = f_write(&FsFile, &RecBuff[REC_BUFF_SIZE_DIV2], (UINT)(REC_BUFF_SIZE_DIV2 * 2), (void *)&byteswritten);
-            if(FatFsResult != FR_OK)
-            {
-              xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-            }
-          }
-
-
-          if(ulNotifiedValue == STOP_RECORDING)
-          {
-            printf("\r\nEvent on STOP_RECORDING of RecordTask %d\r\n",__LINE__);
-            cndtrRegister = (handle_GPDMA1_Channel11.Instance->CBR1 / 2);
-
-            DeInit_MDF1_Interface();
-
-            RTC_DeactivateAlarm(RTC_ALARM_A); //Deactivate Alarm A
-            RTC_DeactivateAlarm(RTC_ALARM_B); //Deactivate Alarm B
-
-            BufferWritesPerFile = WAVFile.FileSize;
-
-            MemoryArrayIndex = REC_BUFF_SIZE - cndtrRegister - 1;
-
-            if(MemoryArrayIndex >= REC_BUFF_SIZE_DIV2)
-            {
-              DataSize = ((REC_BUFF_SIZE_DIV2 - cndtrRegister)) * 2;
-              FatFsResult = f_write(&FsFile, &RecBuff[REC_BUFF_SIZE_DIV2], (UINT)(DataSize), (void *)&byteswritten);
-              if(FatFsResult != FR_OK)
-              {
-                xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-                osThreadSuspend(RecordHandle);
-              }
-            }
-            else
-            {
-              DataSize = (MemoryArrayIndex + 1) * 2;
-              //FatFsResult = f_write(&FsFile, &RecBuff[0], (UINT)(DataSize * 2U), (void *)&byteswritten);
-              FatFsResult = f_write(&FsFile, &RecBuff[0], (UINT)(DataSize), (void *)&byteswritten);
-              if(FatFsResult != FR_OK)
-              {
-                xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-                osThreadSuspend(RecordHandle); //Terminate current task
-              }
-            }
-
-            if(AudioFiles_WriteHeader(&SwiftErrors, &FsFile))
-            {
-              xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
+              //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
               osThreadSuspend(RecordHandle);
             }
-
-            if(AudioFiles_CloseFile(&SwiftErrors, &FsFile))
+          }
+          else
+          {
+            DataSize = (MemoryArrayIndex + 1) * 2;
+            FatFsResult = f_write(&FsFile, &RecBuff[0], (UINT)(DataSize), (void *)&byteswritten);
+            if(FatFsResult != FR_OK)
             {
-              xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
+              //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
               osThreadSuspend(RecordHandle); //Terminate current task
             }
-
-            osThreadSuspend(RecordHandle); //Suspend this task
           }
+          if(AudioFiles_WriteHeader(&SwiftErrors, &FsFile))
+          {
+            //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
+            osThreadSuspend(RecordHandle);
+          }
+          if(AudioFiles_CloseFile(&SwiftErrors, &FsFile))
+          {
+            //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
+            osThreadSuspend(RecordHandle); //Terminate current task
+          }
+        }
       }
+    }
+  }
   /* USER CODE END Record */
 }
 
@@ -620,8 +573,8 @@ void InitializeTask(void *argument)
 {
   /* USER CODE BEGIN Initialize */
   /* Infinite loop */
-    EventBits_t uxBits;
-    uint8_t InitialScheduleState;
+    //EventBits_t uxBits;
+    //uint8_t InitialScheduleState;
 
     printf("\r\nInitializeTask initialized (1135)\r\n");
 
@@ -630,7 +583,7 @@ void InitializeTask(void *argument)
     /* Infinite loop */
     for(;;)
     {
-      osThreadSuspend(StandbyHandle);
+      //osThreadSuspend(StandbyHandle);
       osThreadSuspend(RecordHandle);
 
       //Check whether lid is open or closed
@@ -687,279 +640,15 @@ void InitializeTask(void *argument)
         if(RTC_InitializeScheduleAlarms(&SwiftSchedule) == 1)
         {
           //We are in the middle of a record period so go directly into record mode
-          __HAL_RCC_SDMMC1_CLK_ENABLE();
-          //** Create new recording directory ***
-          if(AudioFiles_NewRecordingDirectory(&WAVFile))
-          {
-            xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-            osThreadTerminate(NULL); //Terminate this task
-          }
-          //** Create new Swift configuration text file ***
-          //AudioFiles_NewConfigTextFile(&TextFile);
-          //** Create new day directory ***
-          if(AudioFiles_NewDayDirectory(WAVFile.Filename))
-          {
-            xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-            osThreadTerminate(NULL); //Terminate this task
-          }
-          //** Create new audio file ***
-          if(AudioFiles_NewAudioFile(WAVFile.Filename, &FsFile))
-          {
-            xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-            osThreadTerminate(NULL); //Terminate this task
-          }
-        }
-        //** Initialize record schedule
-        InitialScheduleState = RTC_InitializeScheduleAlarms(&SwiftSchedule);
-
-      switch (InitialScheduleState)
-      {
-      case 1: //We are in the middle of a record period so go directly into record mode
-
-        printf("\r\nInitializeTask case 1: We are in the middle of a record period (1203)\r\n");
-
-        __HAL_RCC_SDMMC1_CLK_ENABLE();
-        //** Create new recording directory ***
-        if(AudioFiles_NewRecordingDirectory(&WAVFile))
-        {
-          xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-          osThreadTerminate(NULL); //Terminate this task
-        }
-        //** Create new Swift configuration text file ***
-        //AudioFiles_NewConfigTextFile(&TextFile);
-        //** Create new day directory ***
-        if(AudioFiles_NewDayDirectory(WAVFile.Filename))
-        {
-          xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-          osThreadTerminate(NULL); //Terminate this task
-        }
-        //** Create new audio file ***
-        if(AudioFiles_NewAudioFile(WAVFile.Filename, &FsFile))
-        {
-          xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-          osThreadTerminate(NULL); //Terminate this task
-        }
-
-        printf("\r\nInitializeTask case 1. Files created successfully (1227)\r\n");
-
-        WAVFile.DirectoryLevel = 2;
-        //** Initialize number of buffer writes per file ***
-        BufferWritesPerFile = WAVFile.FileSize;
-
-        //ReInit_MDF1_Interface();
-        if(SystemFlags.LidClosed == false)
-        {
-          RecordingWithLidOpen();
-        }
-        else
-        {
-          RecordingWithLidClosed();
-        }
-
-        SystemFlags.CurrentlyRecording = true;
-
-        HAL_MDF_AcqStart_DMA(&MdfHandle0, &MdfFilterConfig0, &DMAConfig);
-
-          //HAL_PWREx_ConfigSRDDomain(PWR_SRD_DOMAIN_RUN);
-
-        strcpy(DisplayMessage.Line1, "");
-        strcpy(DisplayMessage.Line2, "");
-        strcpy(DisplayMessage.Line3, "Recording...");
-        strcpy(DisplayMessage.Line4, "");
-        DisplayMessage.LineCount = 4;
-        if(SystemFlags.LidClosed == false)
-        {
-          xQueueSend(QueueDisplayMessageHandle, ( void * ) &DisplayMessage, osWaitForever);
-        }
-
-        printf("\r\nInitializeTask case 1. About to go into RecordTask (1259)\r\n");
-
-        HAL_MDF_AcqStart_IT(&MdfHandle1, &MdfFilterConfig1);
-
-        //** Blink green LED ***
-        //xEventGroupSetBits(xEventGroup, GRN_LED_SIGNAL);
-
-        //** Start RecordLoopTask ***
-        osThreadResume(RecordHandle);
-        //osThreadTerminate(NULL); //Terminate this task
-        //osThreadSuspend(NULL);
-
-        break;
-
-      case 2: // We booted in standby period between record periods. Wait for ALARM_A then start recording
-        //** Blink blue LED ***
-        //xEventGroupSetBits(xEventGroup, BLU_LED_SIGNAL);
-        printf("\r\nInitializeTask case 2: We are in standby period between record periods (1276)\r\n");
-        strcpy(DisplayMessage.Line1, "");
-        strcpy(DisplayMessage.Line2, "");
-        strcpy(DisplayMessage.Line3, "Standby...");
-        strcpy(DisplayMessage.Line4, "");
-        DisplayMessage.LineCount = 4;
-        if(SystemFlags.LidClosed == false)
-        {
-          xQueueSend(QueueDisplayMessageHandle, ( void * ) &DisplayMessage, osWaitForever);
-        }
-        SystemFlags.CurrentlyRecording = false;
-        //** Wait for pushbutton or Alarm A ***
-        uxBits = xEventGroupWaitBits(xEventGroup, CENTER_BTN_SIGNAL | ALARM_A_SIGNAL | NEW_VOICE_MEMO_SIGNAL, pdTRUE, pdFALSE, osWaitForever);
-        printf("\r\nInitializeTask case 2: CENTER_BTN_SIGNAL | ALARM_A_SIGNAL | NEW_VOICE_MEMO_SIGNAL event occurred (1289)\r\n");
-        __HAL_RCC_SDMMC1_CLK_ENABLE();
-
-        if(uxBits & (CENTER_BTN_SIGNAL | ALARM_A_SIGNAL))
-        {
-          printf("\r\nInitializeTask case 2: CENTER_BTN_SIGNAL | ALARM_A_SIGNAL event occurred (1294)\r\n");
-          //StatusLED_SolidGreenLED();
-          strcpy(DisplayMessage.Line1, "");
-          strcpy(DisplayMessage.Line2, "");
-          strcpy(DisplayMessage.Line3, "Recording...");
-          strcpy(DisplayMessage.Line4, "");
-          DisplayMessage.LineCount = 4;
-          if(SystemFlags.LidClosed == false)
-          {
-            xQueueSend(QueueDisplayMessageHandle, ( void * ) &DisplayMessage, osWaitForever);
-            RecordingWithLidOpen();
-          }
-          else
-          {
-            RecordingWithLidClosed();
-          }
-
-          //** Create new recording directory ***
-          if(AudioFiles_NewRecordingDirectory(&WAVFile))
-          {
-            xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-            osThreadSuspend(InitializeHandle); //Suspend this task
-          }
-          //** Create new day directory ***
-          if(AudioFiles_NewDayDirectory(WAVFile.Filename))
-          {
-            xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-            //osThreadTerminate(InitScheduleHandle); //Terminate this task
-          }
-          //** Create new audio file ***
-          if(AudioFiles_NewAudioFile(WAVFile.Filename, &FsFile))
-          {
-            xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-            osThreadSuspend(InitializeHandle); //Suspend this task
-          }
-          printf("\r\nInitializeTask case 2: Files created successfully (1329)\r\n");
-          //** Initialize number of buffer writes per file ***
-          BufferWritesPerFile = WAVFile.FileSize;
-          if(uxBits & CENTER_BTN_SIGNAL)
-          {
-            printf("\r\nInitializeTask case 2: CENTER_BTN_SIGNAL occurred (1334)\r\n");
-            SwiftSchedule.EndsAtMidnightFlag = 0;
-            SwiftSchedule.StartsAtMidnightFlag = 1;
-            SwiftSchedule.CurrentRecordNumber = 0;
-            SwiftSchedule.NumberOfRecords = 1;
-            SwiftSchedule.ScheduleType = SCHEDULE_TYPE_CONTINUOUS;
-            SwiftSchedule.StartDate.Year = 0;
-            SwiftSchedule.StartDate.Date = 1;
-            SwiftSchedule.StartDate.Month = 1;
-            SwiftSchedule.StartDate.WeekDay = 1;
-            SwiftSchedule.StopDate.Year = 99;
-            SwiftSchedule.StopDate.Date = 1;
-            SwiftSchedule.StopDate.Month = 1;
-            SwiftSchedule.StopDate.WeekDay = 1;
-            SwiftSchedule.StartStopTimes[0].RecordingStartTime.Hours = 0x00;
-            SwiftSchedule.StartStopTimes[0].RecordingStartTime.Minutes = 0x00;
-            SwiftSchedule.StartStopTimes[0].RecordingStopTime.Hours = 0x23;
-            SwiftSchedule.StartStopTimes[0].RecordingStopTime.Minutes = 0x59;
-            SetNextStopTime(&SwiftSchedule);
-            //RTC_DeactivateAlarm(RTC_ALARM_A); //Deactivate Alarm A
-            RTC_EnableAlarmB();
-          }
-          else//Must be ALARM_A_SIGNAL
-          {
-            printf("\r\nInitializeTask case 2: ALARM_A_SIGNAL occurred (1358)\r\n");
-            //Set next stop time
-            SetNextStopTime(&SwiftSchedule);
-          }
-
-          SystemFlags.CurrentlyRecording = true;
-
-          //InitializeCodecAndDMA();
-          //ReInit_MDF1_Interface();
-          printf("\r\nInitializeTask case 2: About to go into RecordTask (1367)\r\n");
-
-          HAL_MDF_AcqStart_DMA(&MdfHandle0, &MdfFilterConfig0, &DMAConfig);
-
-          HAL_MDF_AcqStart_IT(&MdfHandle1, &MdfFilterConfig1);
-
-          //** Blink green led ***
-          //xEventGroupSetBits(xEventGroup, GRN_LED_SIGNAL);
-
-          //** Start RecordLoopTask ***
+          AudioFiles_SetUpFilePath(&WAVFile);
+          //Start RecordTask
           osThreadResume(RecordHandle);
+          //Now we have to send the WAVFileAttributes through a message queue to get the record task recording
+          xQueueSend(FileStructureDataQueue, &WAVFile, (TickType_t)0);
+
         }
-        else //This must be NEW_VOICE_MEMO_SIGNAL
-        {
-          //VoiceMemoHandle = osThreadNew(NewVoiceMemoTask, NULL, &VoiceMemo_attributes);
-        }
-
-        osThreadSuspend(InitializeHandle); //Suspend this task
-        break;
-
-      default:
-        printf("\r\nInitializeTask default case: Set recorder up for standby mode (1388)\r\n");
-        //** Blink blue LED ***
-        strcpy(DisplayMessage.Line1, "");
-        strcpy(DisplayMessage.Line2, "");
-        strcpy(DisplayMessage.Line3, "Standby...");
-        strcpy(DisplayMessage.Line4, "");
-        DisplayMessage.LineCount = 4;
-
-        if(SystemFlags.LidClosed == false)
-        {
-          StandbyWithLidOpen();
-          xQueueSend(QueueDisplayMessageHandle, ( void * ) &DisplayMessage, osWaitForever);
-        }
-        else
-        {
-          StandbyWithLidClosed();
-        }
-
-        SystemFlags.CurrentlyRecording = false;
-
-        //** Put CODEC into Low Power Mode ***
-        //AudioCodec_SleepMode();
-        //HAL_MDF_MspDeInit(MDF_HandleTypeDef* mdfHandle)
-
-        //DeInit_MDF1_Interface();
-
-        //HAL_I2C_MspDeInit(&hi2c1);
-        //** Start standby thread ***
-        printf("\r\nInitializeTask default case: Go to StandbyTask (1416)\r\n");
-        osThreadResume(StandbyHandle);
-        //osThreadTerminate(NULL); //Terminate this task
-        osThreadSuspend(InitializeHandle);
       }
-      }
-      else
-      {
-        printf("\r\nInitializeTask SD Card Error (1424)\r\n");
-
-        HAL_SD_DeInit(&hsd1);
-
-        strcpy(DisplayMessage.Line1, "SD Card Error");
-        strcpy(DisplayMessage.Line2, "");
-        strcpy(DisplayMessage.Line3, "");
-        strcpy(DisplayMessage.Line4, "");
-        DisplayMessage.LineCount = 4;
-
-        if(SystemFlags.LidClosed == false)
-        {
-          StandbyWithLidOpen();
-          xQueueSend(QueueDisplayMessageHandle, ( void * ) &DisplayMessage, osWaitForever);
-        }
-        else
-        {
-          StandbyWithLidClosed();
-        }
-        SystemFlags.CurrentlyRecording = false;
-
-      }
-      osThreadSuspend(InitializeHandle);
+      osThreadResume(SchedulerTask);
     }
   /* USER CODE END Initialize */
 }

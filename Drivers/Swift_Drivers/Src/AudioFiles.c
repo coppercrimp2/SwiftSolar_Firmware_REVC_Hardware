@@ -48,21 +48,108 @@ uint8_t AudioFiles_MountSDCard(SWIFT_ERRORS* SwiftError)
   return 0; //No Error
 }
 
-/*
-uint8_t AudioFiles_FormatSDCard(SWIFT_ERRORS* SwiftError)
-{  
-  SwiftError->CallingFunction = FUNC_AudioFiles_FormatSDCard;
-  
-  SwiftError->FatFsResult = f_mkfs((TCHAR const*)SD_Path, 0, 0);
-  if(SwiftError->FatFsResult != FR_OK)
+uint8_t AudioFiles_SetUpFilePath(WAVFile_Attributes* DirectoryInfo)
+{
+  int DirectoryIndex = 0;
+  FRESULT ReturnResult;
+  char DateTimeString[20];
+  char strDirectoryIndex[4];
+  //First create and navigate to recording directory
+  if(DirectoryInfo->RecordingDirFlag == 0)
   {
-    SwiftError->ErrorNumber = 1;
-    return 1;
-  }  
-  
-  return 0;
+    while(DirectoryIndex < 255){
+
+      //strcpy(DirectoryName, (char*) DirectoryInfo->Filename);
+      strcpy((char *)DirectoryInfo->RecordingDirName, (char *)DirectoryInfo->UserDefinedLabel);
+
+      if(DirectoryIndex < 10)
+        strcat((char *)DirectoryInfo->RecordingDirName, "00");
+      else if(DirectoryIndex < 100)
+        strcat((char *)DirectoryInfo->RecordingDirName, "0");
+
+      sprintf(strDirectoryIndex, "%d", DirectoryIndex);
+      strcat((char *)DirectoryInfo->RecordingDirName,strDirectoryIndex);
+
+      ReturnResult = f_stat((char *)DirectoryInfo->RecordingDirName, &FileInfo);
+
+      if(ReturnResult == FR_NO_FILE)
+      {
+        break;
+      }
+
+      DirectoryIndex++;
+    }
+    //DirectoryInfo->DayFolderFlag = 1;
+  }
+
+  //Now create the day directory
+  if(DirectoryInfo->DayFolderFlag == 0)
+  {
+    strcpy((char *)DirectoryInfo->DayFolderName, (char* )DirectoryInfo->UserDefinedLabel);
+
+    RTC_ReturnDateString(DateTimeString);
+    strcat((char *)DirectoryInfo->DayFolderName, DateTimeString);
+    //DirectoryInfo->DayFolderFlag = 1;
+  }
+
+  //Now create the audio file name
+  strcpy((char *)DirectoryInfo->AudioFileName, (char *)DirectoryInfo->UserDefinedLabel);
+  RTC_ReturnDateTimeFileName(DateTimeString);
+  strcat((char *)DirectoryInfo->AudioFileName, (char *)DateTimeString);
+
+  return 1;
 }
-*/
+
+uint8_t AudioFiles_NewAudioFile(WAVFile_Attributes* FileNameAndPath, FIL* AudioFile)
+{
+  FRESULT ReturnResult;
+
+  //First navigate to root directory
+  f_chdir("0:/");
+  
+  //Now create recording folder if not already present
+  if(FileNameAndPath->RecordingDirFlag == 0)
+  {
+    ReturnResult = f_mkdir((char const *)FileNameAndPath->RecordingDirName);
+    if (ReturnResult != FR_OK)
+    {
+      return 1;
+    }
+    FileNameAndPath->RecordingDirFlag = 1;
+  }
+  ReturnResult = f_chdir((char const *)FileNameAndPath->RecordingDirName);
+  if (ReturnResult != FR_OK)
+  {
+    return 1;
+  }
+
+  //Now create day folder if not already present
+  if(FileNameAndPath->DayFolderFlag == 0)
+  {
+    ReturnResult = f_mkdir((char const *)FileNameAndPath->DayFolderName);
+    if (ReturnResult != FR_OK)
+    {
+      return 1;
+    }
+    FileNameAndPath->DayFolderFlag = 1;
+  }
+  ReturnResult = f_chdir((char const *)FileNameAndPath->DayFolderName);
+  if (ReturnResult != FR_OK)
+  {
+    return 1;
+  }
+  
+  //Now create recording file
+  ReturnResult = f_open(AudioFile, (char const *)FileNameAndPath->AudioFileName, FA_CREATE_ALWAYS | FA_WRITE);
+  if (ReturnResult != FR_OK)
+  {
+    return 1;
+  }
+  else
+  {
+    return 0;
+  }
+}
 
 uint8_t AudioFiles_NewRecordingDirectory(WAVFile_Attributes* RecordingDirectory)
 {  
@@ -76,12 +163,13 @@ uint8_t AudioFiles_NewRecordingDirectory(WAVFile_Attributes* RecordingDirectory)
   if(RecordingDirectory->RecordingDirFlag) //Directory has already been created
   {
     ReturnResult = f_chdir((char const*)RecordingDirectory->RecordingDirName);
+    //return 0;
   }
   else
   {
     while(DirectoryIndex < 255){
       
-      strcpy(DirectoryName, (char*) RecordingDirectory->Filename);
+      strcpy(DirectoryName, (char *)RecordingDirectory->UserDefinedLabel);
 
       if(DirectoryIndex < 10)
         strcat(DirectoryName, "00");
@@ -170,7 +258,7 @@ uint8_t AudioFiles_ChangeDirectory(void)
   return 1;
 }
 
-uint8_t AudioFiles_NewAudioFile(uint8_t* CustomLabel, FIL* MyFile)
+uint8_t AudioFiles_NewAudioFile_OLD(uint8_t* CustomLabel, FIL* MyFile)
 {	
   FRESULT ReturnResult;
   char DateTimeString[20]; 

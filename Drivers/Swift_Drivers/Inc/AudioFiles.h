@@ -13,6 +13,8 @@
 #define AUDIOFILES_H_
 
 uint8_t AudioFiles_MountSDCard(SWIFT_ERRORS*);
+
+uint8_t AudioFiles_SetUpFilePath(WAVFile_Attributes*);
 //uint8_t AudioFiles_CreateNextDirectory(SWIFT_ERRORS*);
 //uint8_t AudioFiles_CreateNextFile(SWIFT_ERRORS*, FIL*, uint32_t);
 uint8_t AudioFiles_WriteHeader(SWIFT_ERRORS*, FIL*);
@@ -23,7 +25,8 @@ void AudioFiles_GetDiskInfoString(Message*);
 
 uint8_t AudioFiles_NewRecordingDirectory(WAVFile_Attributes*);
 uint8_t AudioFiles_NewDayDirectory(uint8_t*);
-uint8_t AudioFiles_NewAudioFile(uint8_t*, FIL*);
+uint8_t AudioFiles_NewAudioFile_OLD(uint8_t*, FIL*);
+uint8_t AudioFiles_NewAudioFile(WAVFile_Attributes *, FIL*);
 
 uint8_t AudioFiles_ChangeDirectory(void);
 

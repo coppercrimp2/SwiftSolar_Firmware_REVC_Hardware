@@ -60,13 +60,16 @@ typedef struct
 typedef struct
 {
   uint32_t FileSize;
-  uint8_t Filename[10];
+  uint8_t UserDefinedLabel[10];
   uint8_t FilenameLength;  
   uint8_t IsFileOpen; //If '1' a file is currently open
   uint8_t DirectoryLevel; //0=root dir, 1=recording dir, 2=day dir
   uint32_t SampleRate;
   uint8_t RecordingDirFlag; //if '0' then recording directory has not been created, if '1' it has
   uint8_t RecordingDirName[14]; //This holds the name of the current Recording Directory so we can return to it if necessary
+  uint8_t DayFolderFlag; //if '0' then recording directory has not been created, if '1' it has
+  uint8_t DayFolderName[22];
+  uint8_t AudioFileName[22];
 }WAVFile_Attributes;
 
 typedef struct

@@ -6,6 +6,7 @@
 #include "main.h"
 #include "RTC.h"
 #include "GeneralDefines.h"
+#include "SwiftSettings.h"
 
 int yisleap(int);
 int get_yday(int, int, int);
