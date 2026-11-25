@@ -646,9 +646,43 @@ void InitializeTask(void *argument)
           //Now we have to send the WAVFileAttributes through a message queue to get the record task recording
           xQueueSend(FileStructureDataQueue, &WAVFile, (TickType_t)0);
 
+          strcpy(DisplayMessage.Line1, "");
+          strcpy(DisplayMessage.Line2, "");
+          strcpy(DisplayMessage.Line3, "Recording...");
+          strcpy(DisplayMessage.Line4, "");
+          DisplayMessage.LineCount = 4;
+
+          if(SystemFlags.LidClosed == false)
+          {
+            //RecordingWithLidOpen();
+            xQueueSend(QueueDisplayMessageHandle, ( void * ) &DisplayMessage, osWaitForever);
+          }
+          //else
+          //{
+            //RecordingWithLidClosed();
+          //}
+        }
+        else
+        {
+          strcpy(DisplayMessage.Line1, "");
+          strcpy(DisplayMessage.Line2, "");
+          strcpy(DisplayMessage.Line3, "Standby...");
+          strcpy(DisplayMessage.Line4, "");
+          DisplayMessage.LineCount = 4;
+
+          if(SystemFlags.LidClosed == false)
+          {
+            //StandbyWithLidOpen();
+            xQueueSend(QueueDisplayMessageHandle, ( void * ) &DisplayMessage, osWaitForever);
+          }
+          //else
+          //{
+            //StandbyWithLidClosed();
+          //}
         }
       }
-      osThreadResume(SchedulerTask);
+      osThreadResume(SchedulerHandle);
+      osThreadSuspend(InitializeHandle);
     }
   /* USER CODE END Initialize */
 }
