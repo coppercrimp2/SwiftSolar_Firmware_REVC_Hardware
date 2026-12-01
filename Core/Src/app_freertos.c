@@ -116,14 +116,14 @@ osThreadId_t InitializeHandle;
 const osThreadAttr_t Initialize_attributes = {
   .name = "Initialize",
   .priority = (osPriority_t) osPriorityNormal,
-  .stack_size = 256 * 4
+  .stack_size = 600 * 4
 };
 /* Definitions for Scheduler */
 osThreadId_t SchedulerHandle;
 const osThreadAttr_t Scheduler_attributes = {
   .name = "Scheduler",
   .priority = (osPriority_t) osPriorityLow,
-  .stack_size = 256 * 4
+  .stack_size = 600 * 4
 };
 /* Definitions for QueueDisplayMessage */
 osMessageQueueId_t QueueDisplayMessageHandle;
@@ -362,7 +362,7 @@ void SchedulerTask(void *argument)
         else if(ulNotifiedValue == ALARM_A_SIGNAL)
         {
           SetNextStopTime(&SwiftSchedule);
-          AudioFiles_SetUpFilePath(&WAVFile);
+          AudioFiles_SetUpFilePath(&WAVFile); //HARD FAULT OCCURS HERE FOR SOME REASON!! INVESTIGATE FURTHER!
           xQueueSend(FileStructureDataQueue, &WAVFile, (TickType_t)0);
         }
       }
@@ -608,6 +608,7 @@ void InitializeTask(void *argument)
       }
       SystemFlags.CurrentlyRecording = false;
 
+      //__HAL_RCC_SDMMC1_CLK_ENABLE();
       //HAL_SD_InitCard(&hsd1);
       SDMMC1_SD_Init();
       printf("\r\nSDMMC1_SD_Init successful in InitializeTask (1170)\r\n");
@@ -745,7 +746,8 @@ void HAL_RTC_AlarmAEventCallback(RTC_HandleTypeDef *hrtclock)
 {
   //Alarm A is used to keep track of on/off times during the day
   BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-  xEventGroupSetBitsFromISR(xEventGroup, ALARM_A_SIGNAL, &xHigherPriorityTaskWoken);
+  //xEventGroupSetBitsFromISR(xEventGroup, ALARM_A_SIGNAL, &xHigherPriorityTaskWoken);
+  xTaskNotifyFromISR(SchedulerHandle, ALARM_A_SIGNAL, eSetValueWithOverwrite, &xHigherPriorityTaskWoken);
 }
 
 void HAL_RTCEx_AlarmBEventCallback(RTC_HandleTypeDef *hrtclock)

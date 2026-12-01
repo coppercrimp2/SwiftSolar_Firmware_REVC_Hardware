@@ -44,7 +44,7 @@ uint8_t AudioFiles_MountSDCard(SWIFT_ERRORS* SwiftError)
     SwiftError->ErrorNumber = 2;
     return 1; //ERROR
   }  
-  
+
   return 0; //No Error
 }
 
@@ -70,7 +70,8 @@ uint8_t AudioFiles_SetUpFilePath(WAVFile_Attributes* DirectoryInfo)
       sprintf(strDirectoryIndex, "%d", DirectoryIndex);
       strcat((char *)DirectoryInfo->RecordingDirName,strDirectoryIndex);
 
-      ReturnResult = f_stat((char *)DirectoryInfo->RecordingDirName, &FileInfo);
+      ReturnResult = f_stat((char*)DirectoryInfo->RecordingDirName, &FileInfo);
+      //ReturnResult = f_stat("Solar_000", &FileInfo);
 
       if(ReturnResult == FR_NO_FILE)
       {
