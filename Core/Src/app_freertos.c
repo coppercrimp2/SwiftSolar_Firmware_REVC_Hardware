@@ -382,6 +382,7 @@ void RecordTask(void *argument)
 {
   /* USER CODE BEGIN Record */
   /* Infinite loop */
+  WAVFile_Attributes WAVFileInfo;
   uint32_t ulNotifiedValue;
   volatile uint32_t cndtrRegister = 0;
   volatile uint32_t MemoryArrayIndex = 0;
@@ -393,9 +394,21 @@ void RecordTask(void *argument)
   /* Infinite loop */
   for(;;)
   {
-    xQueueReceive(FileStructureDataQueue, &WAVFile, osWaitForever);
+    xQueueReceive(FileStructureDataQueue, &WAVFileInfo, osWaitForever);
 
     AudioFiles_NewAudioFile(&WAVFile, &FsFile);
+
+    strcpy(DisplayMessage.Line1, "");
+    strcpy(DisplayMessage.Line2, "");
+    strcpy(DisplayMessage.Line3, "Recording...");
+    strcpy(DisplayMessage.Line4, "");
+    DisplayMessage.LineCount = 4;
+
+    if(SystemFlags.LidClosed == false)
+    {
+      //RecordingWithLidOpen();
+      xQueueSend(QueueDisplayMessageHandle, ( void * ) &DisplayMessage, osWaitForever);
+    }
 
     while(1)
     {
@@ -456,6 +469,17 @@ void RecordTask(void *argument)
           {
             //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
             osThreadSuspend(RecordHandle); //Terminate current task
+          }
+          strcpy(DisplayMessage.Line1, "");
+          strcpy(DisplayMessage.Line2, "");
+          strcpy(DisplayMessage.Line3, "Standby...");
+          strcpy(DisplayMessage.Line4, "");
+          DisplayMessage.LineCount = 4;
+
+          if(SystemFlags.LidClosed == false)
+          {
+            //RecordingWithLidOpen();
+            xQueueSend(QueueDisplayMessageHandle, ( void * ) &DisplayMessage, osWaitForever);
           }
         }
       }
@@ -520,44 +544,6 @@ void DisplayUpdateTask(void *argument)
       SSD1306_UpdateScreen();
 
       osDelay(5);
-
-      /*
-      osDelay(500);
-
-      strcpy(strFullString, "REC: ");
-      uxHighWaterMark = uxTaskGetStackHighWaterMark( RecordHandle );
-      sprintf(strHighWaterMark, "%d", (int)uxHighWaterMark);
-      strcat(strFullString, strHighWaterMark);
-      SSD1306_Clear();
-      SSD1306_GotoXY (0,0);
-      SSD1306_Puts (strFullString, &Font_7x10, 1);
-      SSD1306_UpdateScreen();
-
-      strcpy(strFullString, "STBY: ");
-      uxHighWaterMark = uxTaskGetStackHighWaterMark( StandbyHandle );
-      sprintf(strHighWaterMark, "%d", (int)uxHighWaterMark);
-      strcat(strFullString, strHighWaterMark);
-      SSD1306_GotoXY (0,12);
-      SSD1306_Puts (strFullString, &Font_7x10, 1);
-      SSD1306_UpdateScreen();
-       */
-      /*strcpy(strFullString, "INIT: ");
-      uxHighWaterMark = uxTaskGetStackHighWaterMark( InitializeHandle );
-      sprintf(strHighWaterMark, "%d", (int)uxHighWaterMark);
-      strcat(strFullString, strHighWaterMark);
-      SSD1306_GotoXY (0,24);
-      SSD1306_Puts (strFullString, &Font_7x10, 1);
-      SSD1306_UpdateScreen();*/
-      /*
-      strcpy(strFullString, "HALL: ");
-      uxHighWaterMark = uxTaskGetStackHighWaterMark( HallEffectSensorHandle );
-      sprintf(strHighWaterMark, "%d", (int)uxHighWaterMark);
-      strcat(strFullString, strHighWaterMark);
-      SSD1306_GotoXY (0,24);
-      SSD1306_Puts (strFullString, &Font_7x10, 1);
-      SSD1306_UpdateScreen();
-      */
-
     }
   /* USER CODE END DisplayUpdate */
 }
@@ -584,7 +570,7 @@ void InitializeTask(void *argument)
     for(;;)
     {
       //osThreadSuspend(StandbyHandle);
-      osThreadSuspend(RecordHandle);
+      //osThreadSuspend(RecordHandle);
 
       //Check whether lid is open or closed
       if(HAL_GPIO_ReadPin(HallSensor_GPIO_Port, HallSensor_Pin) == GPIO_PIN_RESET)
@@ -643,25 +629,9 @@ void InitializeTask(void *argument)
           //We are in the middle of a record period so go directly into record mode
           AudioFiles_SetUpFilePath(&WAVFile);
           //Start RecordTask
-          osThreadResume(RecordHandle);
+          //osThreadResume(RecordHandle);
           //Now we have to send the WAVFileAttributes through a message queue to get the record task recording
           xQueueSend(FileStructureDataQueue, &WAVFile, (TickType_t)0);
-
-          strcpy(DisplayMessage.Line1, "");
-          strcpy(DisplayMessage.Line2, "");
-          strcpy(DisplayMessage.Line3, "Recording...");
-          strcpy(DisplayMessage.Line4, "");
-          DisplayMessage.LineCount = 4;
-
-          if(SystemFlags.LidClosed == false)
-          {
-            //RecordingWithLidOpen();
-            xQueueSend(QueueDisplayMessageHandle, ( void * ) &DisplayMessage, osWaitForever);
-          }
-          //else
-          //{
-            //RecordingWithLidClosed();
-          //}
         }
         else
         {
