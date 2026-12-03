@@ -410,6 +410,10 @@ void RecordTask(void *argument)
       xQueueSend(QueueDisplayMessageHandle, ( void * ) &DisplayMessage, osWaitForever);
     }
 
+    //__HAL_RCC_SDMMC1_CLK_ENABLE();
+    HAL_MDF_AcqStart_DMA(&MdfHandle0, &MdfFilterConfig0, &DMAConfig);
+    HAL_MDF_AcqStart_IT(&MdfHandle1, &MdfFilterConfig1);
+
     while(1)
     {
       if(xTaskNotifyWait(WRITEBUFFER1_SIGNAL | WRITEBUFFER2_SIGNAL |  STOP_RECORDING, 0, &ulNotifiedValue, osWaitForever ) == pdTRUE)
