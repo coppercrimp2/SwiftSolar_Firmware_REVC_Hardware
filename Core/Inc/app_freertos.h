@@ -53,7 +53,6 @@ extern "C" {
 /* Exported macro -------------------------------------------------------------*/
 /* USER CODE BEGIN EM */
 /* USER CODE END EM */
-extern osThreadId_t defaultTaskHandle;
 extern osThreadId_t RecordHandle;
 extern osThreadId_t DisplayUpdateHandle;
 extern osThreadId_t InitializeHandle;
@@ -70,7 +69,6 @@ typedef struct Record_Task_Message {
 }Record_Task_Message;
 /* USER CODE END FunctionPrototypes */
 
-void StartDefaultTask(void *argument);
 void RecordTask(void *argument);
 void DisplayUpdateTask(void *argument);
 void InitializeTask(void *argument);

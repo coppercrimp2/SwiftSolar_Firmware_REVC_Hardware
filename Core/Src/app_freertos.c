@@ -89,14 +89,6 @@ const osThreadAttr_t ScanButtons_attributes = {
   .priority = (osPriority_t) osPriorityAboveNormal,
   .stack_size = 256 * 4
 };
-/* USER CODE END Variables */
-/* Definitions for defaultTask */
-osThreadId_t defaultTaskHandle;
-const osThreadAttr_t defaultTask_attributes = {
-  .name = "defaultTask",
-  .priority = (osPriority_t) osPriorityNormal,
-  .stack_size = 128 * 4
-};
 /* Definitions for Record */
 osThreadId_t RecordHandle;
 const osThreadAttr_t Record_attributes = {
@@ -165,9 +157,9 @@ __IO uint32_t  DmaRecBuffCplt      = 0;
 
 extern DMA_HandleTypeDef handle_GPDMA1_Channel11;
 
-void WriteDebugFile(void);
-void InitializeCodecAndDMA(void);
-void AudioCodec_SleepMode(void);
+//void WriteDebugFile(void);
+//void InitializeCodecAndDMA(void);
+//void AudioCodec_SleepMode(void);
 
 uint32_t byteswritten;
 FRESULT FatFsResult;
@@ -276,7 +268,6 @@ void MX_FREERTOS_Init(void) {
   /* add queues, ... */
   /* USER CODE END RTOS_QUEUES */
   /* creation of defaultTask */
-  defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
 
   /* creation of Record */
   RecordHandle = osThreadNew(RecordTask, NULL, &Record_attributes);
@@ -300,23 +291,6 @@ void MX_FREERTOS_Init(void) {
   /* add events, ... */
   /* USER CODE END RTOS_EVENTS */
 
-}
-/* USER CODE BEGIN Header_StartDefaultTask */
-/**
-* @brief Function implementing the defaultTask thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_StartDefaultTask */
-void StartDefaultTask(void *argument)
-{
-  /* USER CODE BEGIN defaultTask */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END defaultTask */
 }
 
 /* USER CODE BEGIN Header_SchedulerTask */
@@ -656,7 +630,7 @@ void InitializeTask(void *argument)
           //}
         }
       }
-      osThreadResume(SchedulerHandle);
+      //osThreadResume(SchedulerHandle);
       osThreadSuspend(InitializeHandle);
     }
   /* USER CODE END Initialize */
