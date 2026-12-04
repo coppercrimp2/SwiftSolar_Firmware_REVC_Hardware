@@ -385,6 +385,7 @@ void RecordTask(void *argument)
     }
 
     //__HAL_RCC_SDMMC1_CLK_ENABLE();
+    RecordingWithLidOpen();
     HAL_MDF_AcqStart_DMA(&MdfHandle0, &MdfFilterConfig0, &DMAConfig);
     HAL_MDF_AcqStart_IT(&MdfHandle1, &MdfFilterConfig1);
 
@@ -453,6 +454,8 @@ void RecordTask(void *argument)
           strcpy(DisplayMessage.Line3, "Standby...");
           strcpy(DisplayMessage.Line4, "");
           DisplayMessage.LineCount = 4;
+
+          StandbyWithLidOpen();
 
           if(SystemFlags.LidClosed == false)
           {
