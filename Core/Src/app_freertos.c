@@ -49,13 +49,14 @@
 #define ALARM_A_SIGNAL            ( 1 << 0 )
 #define END_OF_DAY_SIGNAL         ( 1 << 1 )
 #define STOP_RECORDING            ( 1 << 2 )
-#define WRITEBUFFER1_SIGNAL       ( 1 << 3 )
-#define WRITEBUFFER2_SIGNAL       ( 1 << 4 )
-#define LID_OPEN                  ( 1 << 5 )
-#define LID_CLOSED                ( 1 << 6 )
-#define SDCARD_IN                 ( 1 << 7 )
-#define SDCARD_OUT                ( 1 << 8 )
-#define HALLEFFECT_SIGNAL         ( 1 << 9 )
+#define START_RECORDING           ( 1 << 3 )
+#define WRITEBUFFER1_SIGNAL       ( 1 << 4 )
+#define WRITEBUFFER2_SIGNAL       ( 1 << 5 )
+#define LID_OPEN                  ( 1 << 6 )
+#define LID_CLOSED                ( 1 << 7 )
+#define SDCARD_IN                 ( 1 << 8 )
+#define SDCARD_OUT                ( 1 << 9 )
+#define HALLEFFECT_SIGNAL         ( 1 << 10 )
 
 #define REC_BUFF_SIZE        (16384)//(32764)
 #define REC_BUFF_SIZE_DIV2   (REC_BUFF_SIZE / 2)
@@ -222,7 +223,7 @@ void MX_FREERTOS_Init(void) {
   xEventGroup = xEventGroupCreate();
 
   //** Get WAV File Attributes ***
-  SwiftSettings_GetWAVFileAttributes(&WAVFile);
+  //SwiftSettings_GetWAVFileAttributes(&WAVFile);
   //** Get schedule attributes ***
 
   //MX_USART1_UART_Init();
@@ -243,7 +244,7 @@ void MX_FREERTOS_Init(void) {
 
   osKernelInitialize();
 
-  FileStructureDataQueue = xQueueCreate(5 , sizeof(WAVFile));
+  FileStructureDataQueue = xQueueCreate(5 , sizeof(WAVFile_Attributes *));
 
   printf("\r\nMX_FREERTOS_Init function (258)\r\n");
   /* USER CODE END Init */
@@ -262,7 +263,7 @@ void MX_FREERTOS_Init(void) {
   /* creation of QueueDisplayMessage */
   QueueDisplayMessageHandle = osMessageQueueNew (100, sizeof(uint16_t), &QueueDisplayMessage_attributes);
   /* creation of QueueRecordMessage */
-  QueueRecordMessageHandle = osMessageQueueNew (100, sizeof(uint16_t), &QueueRecordMessage_attributes);
+  //QueueRecordMessageHandle = osMessageQueueNew (100, sizeof(uint16_t), &QueueRecordMessage_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
@@ -305,6 +306,11 @@ void SchedulerTask(void *argument)
   /* USER CODE BEGIN Scheduler */
   /* Infinite loop */
   uint32_t ulNotifiedValue;
+  WAVFile_Attributes *WAVFileInfo;
+
+  WAVFileInfo = pvPortMalloc(sizeof(WAVFile_Attributes));
+  SwiftSettings_GetWAVFileAttributes(WAVFileInfo);
+
   for(;;)
   {
     if(xTaskNotifyWait(END_OF_DAY_SIGNAL | ALARM_A_SIGNAL, 0, &ulNotifiedValue, osWaitForever ) == pdTRUE)
@@ -321,12 +327,13 @@ void SchedulerTask(void *argument)
         SystemFlags.CurrentlyRecording = pdTRUE;
         if(ulNotifiedValue == END_OF_DAY_SIGNAL)
         {
-          WAVFile.DayFolderFlag = 0;
+          WAVFileInfo->DayFolderFlag=0;
           if(SwiftSchedule.StartsAtMidnightFlag == 1)
           {
             SetNextStopTime(&SwiftSchedule);
-            AudioFiles_SetUpFilePath(&WAVFile);
-            xQueueSend(FileStructureDataQueue, &WAVFile, (TickType_t)0);
+            AudioFiles_SetUpFilePath(WAVFileInfo);
+            xQueueSend(FileStructureDataQueue, &WAVFileInfo, (TickType_t)0);
+            //xTaskNotify(RecordHandle, START_RECORDING, eSetValueWithOverwrite);
           }
           else
           {
@@ -336,8 +343,9 @@ void SchedulerTask(void *argument)
         else if(ulNotifiedValue == ALARM_A_SIGNAL)
         {
           SetNextStopTime(&SwiftSchedule);
-          AudioFiles_SetUpFilePath(&WAVFile); //HARD FAULT OCCURS HERE FOR SOME REASON!! INVESTIGATE FURTHER!
-          xQueueSend(FileStructureDataQueue, &WAVFile, (TickType_t)0);
+          AudioFiles_SetUpFilePath(WAVFileInfo);
+          xQueueSend(FileStructureDataQueue, &WAVFileInfo, (TickType_t)0);
+          //xTaskNotify(RecordHandle, START_RECORDING, eSetValueWithOverwrite);
         }
       }
     }
@@ -356,7 +364,7 @@ void RecordTask(void *argument)
 {
   /* USER CODE BEGIN Record */
   /* Infinite loop */
-  WAVFile_Attributes WAVFileInfo;
+  WAVFile_Attributes *WAVFileInfo;
   uint32_t ulNotifiedValue;
   volatile uint32_t cndtrRegister = 0;
   volatile uint32_t MemoryArrayIndex = 0;
@@ -368,9 +376,13 @@ void RecordTask(void *argument)
   /* Infinite loop */
   for(;;)
   {
+    //WAVFileInfo = pvPortMalloc(sizeof(WAVFile_Attributes));
     xQueueReceive(FileStructureDataQueue, &WAVFileInfo, osWaitForever);
+    //xTaskNotifyWait(START_RECORDING, 0, &ulNotifiedValue, osWaitForever );
 
-    AudioFiles_NewAudioFile(&WAVFile, &FsFile);
+    //AudioFiles_SetUpFilePath(&WAVFileInfo);
+    AudioFiles_NewAudioFile(WAVFileInfo, &FsFile);
+    //SetNextStopTime(&SwiftSchedule);
 
     strcpy(DisplayMessage.Line1, "");
     strcpy(DisplayMessage.Line2, "");
@@ -389,7 +401,7 @@ void RecordTask(void *argument)
     HAL_MDF_AcqStart_DMA(&MdfHandle0, &MdfFilterConfig0, &DMAConfig);
     HAL_MDF_AcqStart_IT(&MdfHandle1, &MdfFilterConfig1);
 
-    while(1)
+    while(ulNotifiedValue != STOP_RECORDING)
     {
       if(xTaskNotifyWait(WRITEBUFFER1_SIGNAL | WRITEBUFFER2_SIGNAL |  STOP_RECORDING, 0, &ulNotifiedValue, osWaitForever ) == pdTRUE)
       {
@@ -412,58 +424,63 @@ void RecordTask(void *argument)
             //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
           //}
         }
-        else if(ulNotifiedValue == STOP_RECORDING)
-        {
-          cndtrRegister = (handle_GPDMA1_Channel11.Instance->CBR1 / 2);
-          DeInit_MDF1_Interface();
-
-          MemoryArrayIndex = REC_BUFF_SIZE - cndtrRegister - 1;
-
-          if(MemoryArrayIndex >= REC_BUFF_SIZE_DIV2)
-          {
-            DataSize = ((REC_BUFF_SIZE_DIV2 - cndtrRegister)) * 2;
-            FatFsResult = f_write(&FsFile, &RecBuff[REC_BUFF_SIZE_DIV2], (UINT)(DataSize), (void *)&byteswritten);
-            if(FatFsResult != FR_OK)
-            {
-              //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-              osThreadSuspend(RecordHandle);
-            }
-          }
-          else
-          {
-            DataSize = (MemoryArrayIndex + 1) * 2;
-            FatFsResult = f_write(&FsFile, &RecBuff[0], (UINT)(DataSize), (void *)&byteswritten);
-            if(FatFsResult != FR_OK)
-            {
-              //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-              osThreadSuspend(RecordHandle); //Terminate current task
-            }
-          }
-          if(AudioFiles_WriteHeader(&SwiftErrors, &FsFile))
-          {
-            //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-            osThreadSuspend(RecordHandle);
-          }
-          if(AudioFiles_CloseFile(&SwiftErrors, &FsFile))
-          {
-            //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
-            osThreadSuspend(RecordHandle); //Terminate current task
-          }
-          strcpy(DisplayMessage.Line1, "");
-          strcpy(DisplayMessage.Line2, "");
-          strcpy(DisplayMessage.Line3, "Standby...");
-          strcpy(DisplayMessage.Line4, "");
-          DisplayMessage.LineCount = 4;
-
-          StandbyWithLidOpen();
-
-          if(SystemFlags.LidClosed == false)
-          {
-            //RecordingWithLidOpen();
-            xQueueSend(QueueDisplayMessageHandle, ( void * ) &DisplayMessage, osWaitForever);
-          }
-        }
       }
+    }
+
+    ulNotifiedValue = 0;
+
+    cndtrRegister = (handle_GPDMA1_Channel11.Instance->CBR1 / 2);
+    DeInit_MDF1_Interface();
+
+    MemoryArrayIndex = REC_BUFF_SIZE - cndtrRegister - 1;
+
+    if(MemoryArrayIndex >= REC_BUFF_SIZE_DIV2)
+    {
+      DataSize = ((REC_BUFF_SIZE_DIV2 - cndtrRegister)) * 2;
+      FatFsResult = f_write(&FsFile, &RecBuff[REC_BUFF_SIZE_DIV2], (UINT)(DataSize), (void *)&byteswritten);
+      if(FatFsResult != FR_OK)
+      {
+        //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
+        osThreadSuspend(RecordHandle);
+      }
+    }
+    else
+    {
+      DataSize = (MemoryArrayIndex + 1) * 2;
+      FatFsResult = f_write(&FsFile, &RecBuff[0], (UINT)(DataSize), (void *)&byteswritten);
+      if(FatFsResult != FR_OK)
+      {
+        //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
+        osThreadSuspend(RecordHandle); //Terminate current task
+      }
+    }
+    if(AudioFiles_WriteHeader(&SwiftErrors, &FsFile))
+    {
+      //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
+      osThreadSuspend(RecordHandle);
+    }
+    if(AudioFiles_CloseFile(&SwiftErrors, &FsFile))
+    {
+      //xEventGroupSetBits(xEventGroup, ERROR_SIGNAL);
+      osThreadSuspend(RecordHandle); //Terminate current task
+    }
+
+    //vPortFree(WAVFileInfo);
+
+    //SetNextStartTime(&SwiftSchedule);
+    //SystemFlags.CurrentlyRecording = pdFALSE;
+    strcpy(DisplayMessage.Line1, "");
+    strcpy(DisplayMessage.Line2, "");
+    strcpy(DisplayMessage.Line3, "Standby...");
+    strcpy(DisplayMessage.Line4, "");
+    DisplayMessage.LineCount = 4;
+
+    StandbyWithLidOpen();
+
+    if(SystemFlags.LidClosed == false)
+    {
+      //RecordingWithLidOpen();
+      xQueueSend(QueueDisplayMessageHandle, ( void * ) &DisplayMessage, osWaitForever);
     }
   }
   /* USER CODE END Record */
