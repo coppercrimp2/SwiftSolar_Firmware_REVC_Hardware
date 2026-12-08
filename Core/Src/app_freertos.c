@@ -722,7 +722,8 @@ void HAL_RTCEx_AlarmBEventCallback(RTC_HandleTypeDef *hrtclock)
 {
   //Alarm B will be used for 24 hour end-of-day alarm.
   BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-  xEventGroupSetBitsFromISR(xEventGroup, END_OF_DAY_SIGNAL, &xHigherPriorityTaskWoken);
+  //xEventGroupSetBitsFromISR(xEventGroup, END_OF_DAY_SIGNAL, &xHigherPriorityTaskWoken);
+  xTaskNotifyFromISR(SchedulerHandle, END_OF_DAY_SIGNAL, eSetValueWithOverwrite, &xHigherPriorityTaskWoken);
 }
 
 void HAL_MDF_AcqHalfCpltCallback(MDF_HandleTypeDef *hmdf)
